@@ -2,7 +2,7 @@
 
 **[▶ 先听 17.87 秒的日语小猫故事](https://raw.githubusercontent.com/Kpect10086/softvoice-stream/main/examples/kitten.ja.mp3)**　·　[原始日语台词与复现参数](examples/kitten.ja.json)
 
-[在博客中播放并阅读实验全文](https://kpect10086.github.io/posts/softvoice-stream-latency/)　·　[下载 Windows 源码与启动器](https://github.com/Kpect10086/softvoice-stream/releases/download/v0.1.0-rc.1/softvoice-stream-0.1.0-rc.1.zip)
+[安装轻语流扩展（npm）](https://www.npmjs.com/package/cortico-world-softvoice-stream)　·　[在博客中播放并阅读实验全文](https://kpect10086.github.io/posts/softvoice-stream-latency/)　·　[下载 Windows 源码与启动器](https://github.com/Kpect10086/softvoice-stream/releases/download/v0.1.0-rc.1/softvoice-stream-0.1.0-rc.1.zip)
 
 > 小猫跟着我走。我一停，它也停。我试着退了一步，你猜怎么着？它也退了一步。
 
@@ -43,6 +43,16 @@
 | 刚打开呢？ | 其中一轮模型加载约 1.63 秒，预热约 0.30 秒。 |
 
 “预计起音”取第一包到达时间加上音频中首个绝对幅度超过约 1% 满幅的样本偏移。它不含聊天模型、声卡或扬声器延迟。这组 94 次请求按到达时间推算没有缓冲耗尽，实际机器在高负载下仍可能出现断续。
+
+## Cortico
+
+[轻语流 · SoftVoice Stream 0.1.0](https://www.npmjs.com/package/cortico-world-softvoice-stream/v/0.1.0) 将默认 fast 配置接入 Cortico 和兼容桌宠。支持 World API 6、Windows x64、Node.js 22 及以上版本，使用 Vulkan。[直接下载该版本的 npm 包](https://registry.npmjs.org/cortico-world-softvoice-stream/-/cortico-world-softvoice-stream-0.1.0.tgz)。
+
+1. 在扩展市场选择「手动安装」，填入 `cortico-world-softvoice-stream`，安装后重启宿主。
+2. 已有[轻核语音 0.5.8 完整运行包](https://github.com/scarlet20252025-cloud/coopanion-soft-voice/releases/tag/v0.5.8)可以直接复用。首次使用可按下方前两步运行 `Setup.cmd`。在轻语流设置中填入含 `portable-manifest.json` 的目录，通常是解压位置里的 `runtime`。
+3. 启用后模型常驻，默认流式朗读桌宠成功调用的 `pet_say`。若原版也在自动朗读，请只保留一个朗读入口。需要静音导出时，用 `softvoice_stream_synthesize` 生成 24 kHz WAV 附件。
+
+扩展在宿主内启动独立工作进程，无需另开 `Run.cmd --serve`。上面的起音数据测自引擎和流式客户端，桌宠读取台词及声卡播放还会增加等待时间。
 
 ## 三步试听
 
