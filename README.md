@@ -2,11 +2,15 @@
 
 **[▶ 先听 17.87 秒的日语小猫故事](https://raw.githubusercontent.com/Kpect10086/softvoice-stream/main/examples/kitten.ja.mp3)**　·　[原始日语台词与复现参数](examples/kitten.ja.json)
 
+[在博客中播放并阅读实验全文](https://kpect10086.github.io/posts/softvoice-stream-latency/)　·　[下载 Windows 源码与启动器](https://github.com/Kpect10086/softvoice-stream/releases/download/v0.1.0-rc.1/softvoice-stream-0.1.0-rc.1.zip)
+
 > 小猫跟着我走。我一停，它也停。我试着退了一步，你猜怎么着？它也退了一步。
 
 留意第 **16 秒**的「ふふっ、かわいいでしょ」。笑声和后半句由同一次合成生成。四句之间留了停顿，句内没有剪字，没有插入笑声音效，也没有加快语速。
 
 这是为 Windows 本地对话制作的轻核语音非官方适配器，基于 [Asryto 的轻核语音 0.5.8](https://github.com/scarlet20252025-cloud/coopanion-soft-voice/releases/tag/v0.5.8)。用相同的模型，可以预览中、英、日语，也能把音频边生成边交给本机应用。
+
+**示例用的是默认 fast 配置。** 底模为 Qwen3-TTS-12Hz-0.6B-Base 的 Q8 版本，沿用上游 soft-child-design-2 合成音色与完整参考条件（full-ICL）。正文和语气都由同一引擎生成，使用日语语言标记、种子 21、温度 0.81 和 0.68。对照选项 `--baseline` 同样固定这组采样参数，只恢复 55 帧参考并关闭 Flash Attention。它和轻核原包出厂设置有区别。
 
 ## 实际要等多久
 
@@ -22,7 +26,7 @@
 
 基线沿用原参考长度并关闭 Flash Attention。加速版打开 Flash Attention，在固定参考编码最后的安静部分补 8 帧，让模型更早起音。两组都用同一套起播缓冲。这里比较两项改动的合并效果，不能据此分别判断每一项的贡献。两组可能产生不同的语调和时长。
 
-单独加载加速版重新测了 36 句，预计起音中位数 **84.7 ms**。原句立即重复命中内存缓存为 **20.5 ms**。本轮加载与预热约 1.47 秒，第一次运行还要校验文件。
+单独加载加速版重新测了 36 句，预计起音中位数 **84.7 ms**。原句立即重复命中内存缓存为 **20.5 ms**。本轮加载与预热约 1.47 秒。新目录首次校验模型时，另一次加载约 4.19 秒，预热约 0.29 秒。
 
 [逐请求原始数据](results/rtx4060-paired.json) · [单实例复测](results/rtx4060-single.json) · [统计方法](results/README.md)
 
