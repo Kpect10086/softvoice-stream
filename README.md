@@ -1,0 +1,60 @@
+# SoftVoice Stream
+
+**[▶ 先听 17.87 秒的日语小猫故事](https://raw.githubusercontent.com/Kpect10086/softvoice-stream/main/examples/kitten.ja.mp3)**　·　[原始日语台词与复现参数](examples/kitten.ja.json)
+
+> 小猫跟着我走。我一停，它也停。我试着退了一步，你猜怎么着？它也退了一步。
+
+留意第 **16 秒**的「ふふっ、かわいいでしょ」。笑声和后半句由同一次合成生成。四句之间留了停顿，句内没有剪字，没有插入笑声音效，也没有加快语速。
+
+这是为 Windows 本地对话制作的轻核语音非官方适配器，基于 [Asryto 的轻核语音 0.5.8](https://github.com/scarlet20252025-cloud/coopanion-soft-voice/releases/tag/v0.5.8)。用相同的模型，可以预览中、英、日语，也能把音频边生成边交给本机应用。
+
+## 用起来有多快
+
+以下是开发阶段在一张 RTX 4060 8 GB 上的实测。完整句子提交到本机，模型已加载，按实际收包时间推算开始发声的时刻。不同机器和显卡负载会影响结果。
+
+| 你关心的问题 | 这台机器上的结果 |
+|---|---|
+| 说一句从没生成过的话要等多久？ | 71 条新请求的中位数为 **83 毫秒**，约 0.08 秒。95 分位为 128 毫秒，最慢 207 毫秒。 |
+| 长句要全部合成才出声吗？ | 小猫长句生成了 9.82 秒音频，约 79 毫秒开始出声，1.72 秒生成完。 |
+| 占多少显存？ | 单进程两轮采样峰值约 1.07 和 1.28 GiB，另需给系统和其他软件留余量。 |
+| 第二次说同一句呢？ | 23 次整句命中的中位数为 19 毫秒，单独统计。 |
+| 刚打开呢？ | 其中一轮模型加载约 1.63 秒，预热约 0.30 秒。 |
+
+“预计起音”取第一包到达时间加上音频中首个绝对幅度超过约 1% 满幅的样本偏移。它不含聊天模型、声卡或扬声器延迟。这组 94 次请求按到达时间推算没有缓冲耗尽，实际机器在高负载下仍可能出现断续。
+
+## 三步试听
+
+1. 在 Windows 10/11 x64 上解压本仓库。建议使用全英文目录，预留 4 GB 磁盘空间，需要支持 Vulkan 的显卡及驱动。
+2. 双击 **Setup.cmd**，确认后从上游下载约 1.09 GiB 的原版完整包并校验。已有官方 0.5.8 完整 ZIP 时，直接将它拖到 Setup.cmd 上。不需要另装 Python、桌宠或 Bot。
+3. 双击 **Demo.cmd**，多张显卡时选择编号。在 output 文件夹打开生成的 WAV。双击 **Run.cmd** 可以连续输入自己的台词，每句最多 60 个字符，空行退出。只保存音频，不自动外放。
+
+如果 GitHub 下载较慢，可手动下载[指定版本的完整 ZIP](https://github.com/scarlet20252025-cloud/coopanion-soft-voice/releases/download/v0.5.8/coopanion-local-voice-0.5.8-windows-x64.zip)。安装器遇到已有 runtime 会停止，避免覆盖。已有原版运行目录的用户也可设置环境变量 SOFTVOICE_RUNTIME 指向包含 portable-manifest.json 的目录，跳过安装。
+
+## 常用命令
+
+```powershell
+.\Run.cmd --devices
+.\Run.cmd --device 0 --lang ja --text "ねえ、ちょっと聞いて。"
+.\Run.cmd --bench
+.\Run.cmd --serve
+```
+
+- 默认模式会根据显卡最近生成下一块音频的速度留出起播缓冲。开口以后连续转交原样本。显卡繁忙时可试 `--stable`，愿意多等一会儿换取更多余量。
+- `--bench` 用[公开测试句](examples/prompts.json)测本机 HTTP 流，输出 JSON。加 `--no-cache` 关闭整句缓存。`--compare` 会同时加载两个引擎上下文做配对实验，占用更多显存。
+- `--serve` 仅监听 127.0.0.1，Ctrl+C 退出。不自动接管现有软件。仅供本机可信应用使用，不能直接代理到公网。
+- 内存缓存上限 8 MiB，退出清空。HTTP 服务不保存台词文件。命令行保存的 WAV 与基准 JSON 会保留在 output。
+- 自动语种识别按文字推断。日语纯汉字、混合语言请显式指定语种。遇到重复或过长生成请改写台词。流已发出后无法撤回早期样本，接收方需要识别中断。
+
+## 本机接口
+
+向 `http://127.0.0.1:18029/v1/audio/speech` 提交 JSON，Content-Type 设为 application/json。
+
+```json
+{"input":"雨、もう止んだかな？","language":"ja","stream":true,"response_format":"pcm"}
+```
+
+响应是 24 kHz、单声道、小端 16 位有符号 PCM。获取完整 WAV 时设置 stream 为 false、response_format 为 wav。language 可选 zh、en、ja 或 auto。GET /health 检查状态。一次只合成一个请求，忙时返回 429。
+
+## 许可和边界
+
+本适配器采用 [MIT](LICENSE)，保留[原作者声明与依赖说明](THIRD_PARTY_NOTICES.md)。仓库包含示例成品、台词和源码，模型、参考音色、特征和引擎另从上游取得。同一份日语示例已在开发机复现到逐采样点一致，其他 GPU 与驱动可能存在差异。

@@ -1,0 +1,27 @@
+{
+  "title": "一歩だけ",
+  "language": "ja",
+  "lines": [
+    {
+      "text": "さっきの子猫ね、私が歩くと、ちょこちょこってついてくるの。",
+      "post_ms": 55,
+      "max_quiet_trim_samples": 2780
+    },
+    {
+      "text": "私が立ち止まると、その子もぴたっと止まるんだよ。",
+      "post_ms": 145,
+      "max_quiet_trim_samples": 2997
+    },
+    {
+      "text": "でね、試しに一歩だけ、後ろに下がってみたんだ。",
+      "post_ms": 260,
+      "max_quiet_trim_samples": 3371
+    },
+    {
+      "text": "そしたら、あの子まで一歩下がるんだよ。ふふっ、かわいいでしょ。",
+      "post_ms": 150,
+      "max_quiet_trim_samples": 2877
+    }
+  ],
+  "reference_pcm_sha256": "0201e5ed2d0a4290bc4ecca422b6840478204f0531e0588c8f127906007b2652"
+}
