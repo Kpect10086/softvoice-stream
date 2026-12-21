@@ -47,7 +47,7 @@ if not exist "%SV_STAGE%\python\python.exe" goto fail
 if not exist "%SV_STAGE%\portable-manifest.json" goto fail
 if exist "runtime" goto fail
 ren "%SV_STAGE%" runtime || goto fail
-echo Ready. Double-click Demo.cmd to create the Japanese WAV.
+echo Ready. Double-click Start.cmd to preview a voice or set up the extension.
 if defined SV_INTERACTIVE pause
 popd
 exit /b 0

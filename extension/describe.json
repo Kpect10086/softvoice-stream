@@ -1,0 +1,49 @@
+{
+  "tools": [
+    {
+      "name": "softvoice_stream_synthesize",
+      "description": "把用户指定的文字合成为本地 WAV 附件，返回文件句柄。此工具不播放、不发送。桌宠发言直接使用 pet_say。",
+      "tags": [
+        "act"
+      ],
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "需要朗读的文字，一次最多 300 个字符。"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "zh",
+              "en",
+              "ja"
+            ],
+            "description": "自动识别，或指定中文、英语、日语。"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "summary": {
+        "zh": "在本机生成 WAV 语音附件。",
+        "en": "Synthesize a local WAV attachment."
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "softvoice-stream.audio",
+      "description": {
+        "zh": "已合成的语音附件。",
+        "en": "A synthesized WAV attachment."
+      }
+    }
+  ]
+}

@@ -1,5 +1,9 @@
 # SoftVoice Stream
 
+**[下载 Windows x64 完整安装包（含模型，支持离线导入音色）](https://github.com/Kpect10086/softvoice-stream/releases/latest/download/SoftVoice-Stream-Windows-x64-Full.zip)**　·　[轻量包](https://github.com/Kpect10086/softvoice-stream/releases/latest/download/SoftVoice-Stream-Windows-x64-Lite.zip)　·　[安装和导入指南](INSTALL.md)
+
+完整解压，双击 **Start.cmd**，按 **1** 试听，按 **2** 导入 WAV、轻核 ZIP 或 .svvoice。完整包内置轻核 0.5.8 运行环境、Q8 权重与音色编码器片段。中英日合成使用种子 56。使用 Windows 10/11 x64，显卡需要支持 Vulkan。模型与第三方软件许可见[发行说明](DISTRIBUTION.md)。
+
 **[▶ 先听 17.87 秒的日语小猫故事](https://raw.githubusercontent.com/Kpect10086/softvoice-stream/main/examples/kitten.ja.mp3)**　·　[原始日语台词与复现参数](examples/kitten.ja.json)
 
 [安装轻语流扩展（npm）](https://www.npmjs.com/package/cortico-world-softvoice-stream)　·　[在博客中播放并阅读实验全文](https://kpect10086.github.io/posts/softvoice-stream-latency/)　·　[下载 Windows 源码与启动器](https://github.com/Kpect10086/softvoice-stream/releases/download/v0.1.0-rc.1/softvoice-stream-0.1.0-rc.1.zip)
@@ -46,9 +50,9 @@
 
 ## Cortico
 
-[轻语流 · SoftVoice Stream 0.1.0](https://www.npmjs.com/package/cortico-world-softvoice-stream/v/0.1.0) 将默认 fast 配置接入 Cortico 和兼容桌宠。支持 World API 6、Windows x64、Node.js 22 及以上版本，使用 Vulkan。[直接下载该版本的 npm 包](https://registry.npmjs.org/cortico-world-softvoice-stream/-/cortico-world-softvoice-stream-0.1.0.tgz)。
+[轻语流 · SoftVoice Stream 0.2.0](https://www.npmjs.com/package/cortico-world-softvoice-stream/v/0.2.0) 支持自定义音色、World API 6、Windows x64、Node.js 22 及以上版本，使用 Vulkan。[从 npm 官方仓库直接获取扩展](https://registry.npmjs.org/cortico-world-softvoice-stream/-/cortico-world-softvoice-stream-0.2.0.tgz) · [扩展源码和设置](extension/README.md)
 
-1. 在扩展市场选择「手动安装」，填入 `cortico-world-softvoice-stream`，安装后重启宿主。
+1. 解压 Windows 安装包后，在扩展市场选择「手动安装 → 从本机目录安装」，选择 `extension` 文件夹。也可以选择 npm 来源，填入 `cortico-world-softvoice-stream`。两种方式选一种，安装后重启宿主。
 2. 已有[轻核语音 0.5.8 完整运行包](https://github.com/scarlet20252025-cloud/coopanion-soft-voice/releases/tag/v0.5.8)可以直接复用。首次使用可按下方前两步运行 `Setup.cmd`。在轻语流设置中填入含 `portable-manifest.json` 的目录，通常是解压位置里的 `runtime`。
 3. 启用后模型常驻，默认流式朗读桌宠成功调用的 `pet_say`。若原版也在自动朗读，请只保留一个朗读入口。需要静音导出时，用 `softvoice_stream_synthesize` 生成 24 kHz WAV 附件。
 

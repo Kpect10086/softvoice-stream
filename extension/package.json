@@ -1,0 +1,69 @@
+{
+  "name": "cortico-world-softvoice-stream",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "轻核语音中英日流式合成，支持导入 WAV 和轻核 ZIP 音色包，本机提取、离线复用。三语统一采用 56 号语气。RTX 4060 内置音色历史基准 71 条新句预计起音中位数 83 ms，P95 128 ms，峰值显存约 1.3 GiB。Windows x64 · Vulkan，运行包另装。",
+  "license": "MIT",
+  "author": "Kpect10086",
+  "keywords": [
+    "cortico-world",
+    "cortico",
+    "voice",
+    "tts",
+    "qwen3-tts",
+    "softvoice-stream",
+    "vulkan",
+    "local-voice"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./src/index.js",
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "src/*.js",
+    "src/*.py",
+    "src/softvoice_stream/*.py",
+    "LICENSES",
+    "describe.json",
+    "CHANGELOG.md",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "轻语流 · SoftVoice Stream",
+    "tags": [
+      "voice",
+      "local",
+      "external-setup",
+      "experimental"
+    ],
+    "describe": "describe.json",
+    "locales": {
+      "en": {
+        "displayName": "SoftVoice Stream",
+        "description": "Local Chinese, Japanese and English synthesis with seed 56. Import WAV or Qinghe ZIP references, then reuse offline. Earlier built-in voice Vulkan benchmark on 71 RTX 4060 requests measured 83 ms median estimated onset. Separate Windows x64 runtime required."
+      }
+    }
+  },
+  "homepage": "https://github.com/Kpect10086/softvoice-stream#readme",
+  "bugs": {
+    "url": "https://github.com/Kpect10086/softvoice-stream/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
+
