@@ -5,6 +5,7 @@ from pathlib import Path
 import platform
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -163,22 +164,72 @@ def native_sources(data, tmp):
     (data / "versions.json").write_text(json.dumps(versions, indent=2) + "\n")
 
 
-def build_tools(tools):
-    cmake = metadata.distribution("cmake").locate_file("cmake/data")
-    for name, version in (("cmake", "4.5.1"), ("ninja", "1.13.2")):
-        dist = metadata.distribution(name)
-        if dist.version != version:
-            raise ValueError(f"Expected {name} {version}")
-        ident = f"{name}-{version}"
-        shutil.copytree(dist.locate_file(ident + ".dist-info/licenses"),
-                        tools / "notices" / ident, symlinks=True)
-        exe = cmake / "bin/cmake" if name == "cmake" else Path(sys.prefix) / "bin/ninja"
-        dest = tools / "bin" / name
-        copy(exe, dest)
-        dest.chmod(0o755)
-    for name in ("Modules", "Templates", "Licenses"):
-        rel = Path("share/cmake-4.5") / name
-        shutil.copytree(cmake / rel, tools / rel, symlinks=True)
+def compile_rule(entry, source, generated, sdk):
+    """Convert a pinned CMake compile entry into a relocatable make rule."""
+    args = shlex.split(entry["command"])
+    if args[0] not in ("/usr/bin/clang", "/usr/bin/clang++"):
+        raise ValueError("Unexpected compiler")
+    out = Path(entry["output"]).relative_to(generated)
+    if out.is_absolute() or ".." in out.parts or out.suffix != ".o":
+        raise ValueError("Invalid object path")
+    flags = shlex.join(args).replace(str(source), "qwen").replace(str(generated), "generated")
+    flags = flags.replace(str(sdk), "$(SDKROOT)")
+    if any(path in flags for path in ("/Users/", "/Volumes/", "/Applications/", "/Library/Developer/")):
+        raise ValueError("Nonportable compiler flags")
+    return str(out), f"{out}:\n\t@mkdir -p $(@D)\n\t{flags}\n"
+
+
+def build_plan(data, tmp):
+    # Resolve the pinned upstream source graph and shader includes here. The
+    # downloaded kit needs only Apple's make, clang, ar and system utilities.
+    for tool, version in (("cmake", "4.5.1"), ("ninja", "1.13.2")):
+        if metadata.version(tool) != version:
+            raise ValueError(f"Expected {tool} {version}")
+    cmake = metadata.distribution("cmake").locate_file("cmake/data/bin/cmake")
+    ninja = Path(sys.prefix) / "bin/ninja"
+    source, generated = data / "qwen", tmp / "build"
+    sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
+    env = dict(PATH="/usr/bin:/bin:/usr/sbin:/sbin", CC="/usr/bin/clang", CXX="/usr/bin/clang++")
+    subprocess.run([cmake, "-S", source, "-B", generated, "-G", "Ninja",
+                    f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+                    f"-DCMAKE_OSX_SYSROOT={sdk}", "-DCMAKE_BUILD_TYPE=Release",
+                    "-DCMAKE_OSX_DEPLOYMENT_TARGET=26.2", "-DGGML_METAL=ON",
+                    "-DGGML_METAL_EMBED_LIBRARY=ON", "-DGGML_CUDA=OFF", "-DGGML_VULKAN=OFF",
+                    "-DGGML_OPENMP=OFF", "-DGGML_BLAS=OFF", "-DGGML_NATIVE=OFF",
+                    "-DQWEN_SHARED=ON", "-DBUILD_SHARED_LIBS=OFF"], check=True, env=env)
+    groups = {name: [] for name in ("qwen", "ggml", "ggml-base", "ggml-cpu", "ggml-metal")}
+    shaders, rules = [], []
+    for entry in json.loads((generated / "compile_commands.json").read_text()):
+        obj = Path(entry["output"]).relative_to(generated)
+        target = obj.parts[obj.parts.index("CMakeFiles") + 1].removesuffix(".dir")
+        if target not in groups:
+            continue
+        name, rule = compile_rule(entry, source, generated, sdk)
+        groups[target].append(name)
+        rules.append(rule)
+        if entry["file"].endswith(".s"):
+            shaders.append(Path(entry["file"]).relative_to(generated))
+    if not shaders or not all(groups.values()):
+        raise ValueError("Incomplete native build graph")
+    subprocess.run([ninja, "-C", generated, "version.h", *shaders], check=True, env=env)
+    for rel in (Path("version.h"), Path("ggml/src/ggml-version.h")):
+        copy(generated / rel, data / "generated" / rel)
+    for rel in shaders:
+        metal = rel.with_suffix(".metal")
+        copy(generated / metal, data / "generated" / metal)
+        text = (generated / rel).read_text()
+        (data / "generated" / rel).write_text(text.replace(str(generated / metal), f"generated/{metal}"))
+    # Mirror the shared qwen target and the four static ggml libraries.
+    deps = groups.pop("qwen")
+    for target, objects in groups.items():
+        lib = f"lib{target}.a"
+        rules.append(f"{lib}: {' '.join(objects)}\n\t/usr/bin/ar rcs $@ $^\n")
+        deps.append(lib)
+    link = ("libqwen.dylib: " + " ".join(deps) + "\n"
+            "\t/usr/bin/clang++ -O3 -mmacosx-version-min=26.2 -dynamiclib -o $@ "
+            "-install_name @rpath/libqwen.dylib $^ -framework Accelerate -lm "
+            "-framework Foundation -framework Metal -framework MetalKit\n")
+    (data / "Makefile").write_text("\n".join([link, *rules]))
 
 
 def seal(kit):
@@ -221,7 +272,7 @@ def package(archive, out):
         python_runtime(base / "Resources")
         resources(base / "Resources", archive)
         native_sources(data, work)
-        build_tools(data / "tools")
+        build_plan(data, work)
         build.run(seal(kit), "--no-open")
         app, = work.glob("SoftVoice-本机版.*/SoftVoice.app")
         verify(app)
@@ -229,7 +280,7 @@ def package(archive, out):
         result = work / "artifacts"
         result.mkdir()
         sums = []
-        for item, name in ((app, "SoftVoice-0.3-arm64.zip"), (kit, "SoftVoice-Build-arm64.zip")):
+        for item, name in ((app, "SoftVoice-0.3-arm64.zip"), (kit, "SoftVoice-Build-0.3.1-arm64.zip")):
             dest = result / name
             build.run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", item, dest)
             sums.append(f"{build.digest(dest)}  {name}\n")

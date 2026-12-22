@@ -120,3 +120,26 @@ class TestPreview(unittest.TestCase):
                 apple.configure({"kvContext": 256}, {"kind": "unknown", "index": 0})
             apple.configure({"kvContext": 256}, {"kind": "Metal", "index": 0})
             self.assertEqual(os.environ["GGML_BACKEND"], "MTL0")
+
+    def test_guest_build_only_runs_apple_tools(self):
+        script = (HERE / 'build.command.in').read_text()
+        self.assertNotIn('tools/bin', script)
+        self.assertNotIn('./python/bin/python3.12', script)
+        self.assertIn('/usr/bin/make ', script)
+        self.assertIn('codesign --verify --deep --strict', script)
+
+    def test_build_plan_relocates_clang_inputs(self):
+        src, out = self.root / "inputs with spaces", self.root / "build"
+        sdk = Path("/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk")
+        entry = dict(output=str(out / "a.o"),
+                     command=f'/usr/bin/clang -isysroot {sdk} -I"{out}" -c "{src}/a.c" -o a.o')
+        name, rule = package.compile_rule(entry, src, out, sdk)
+        self.assertEqual(name, "a.o")
+        self.assertIn("qwen/a.c", rule)
+        self.assertIn("-Igenerated", rule)
+        self.assertIn("$(SDKROOT)", rule)
+        self.assertNotIn(str(self.root), rule)
+        with self.assertRaises(ValueError):
+            package.compile_rule(dict(entry, command="/tmp/compiler input.c"), src, out, sdk)
+        with self.assertRaises(ValueError):
+            package.compile_rule(dict(entry, output=str(out / "../escape.o")), src, out, sdk)

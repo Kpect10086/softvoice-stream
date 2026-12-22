@@ -2,7 +2,7 @@
 set -eu
 set -o pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-unset DEVELOPER_DIR SDKROOT CFLAGS CXXFLAGS LDFLAGS CMAKE_PREFIX_PATH CMAKE_TOOLCHAIN_FILE CMAKE_GENERATOR CMAKE_PROJECT_INCLUDE CMAKE_PROJECT_INCLUDE_BEFORE
+unset MAKEFLAGS MFLAGS MAKEFILES GNUMAKEFLAGS DEVELOPER_DIR SDKROOT CFLAGS CXXFLAGS LDFLAGS CMAKE_PREFIX_PATH CMAKE_TOOLCHAIN_FILE CMAKE_GENERATOR CMAKE_PROJECT_INCLUDE CMAKE_PROJECT_INCLUDE_BEFORE
 umask 077
 cd "${0:A:h}"
 case "${1:-}" in ''|--no-open|--check) ;; *) exit 64;; esac
@@ -40,14 +40,11 @@ exec >>"$log" 2>&1
 print "记录在 $log" >&3
 src="$work/Sources"
 cp -R Sources "$src"
-export PATH="$src/tools/bin:$PATH" MACOSX_DEPLOYMENT_TARGET=26.2 CC=/usr/bin/clang CXX=/usr/bin/clang++
+export MACOSX_DEPLOYMENT_TARGET=26.2
+export SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
 stage=推理库
 print '2/5  编译语音引擎，请保留这个窗口…' >&3
-cmake -S "$src/qwen" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
- -DCMAKE_OSX_DEPLOYMENT_TARGET=26.2 -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON \
- -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_OPENMP=OFF -DGGML_BLAS=OFF \
- -DGGML_NATIVE=OFF -DQWEN_SHARED=ON -DBUILD_SHARED_LIBS=OFF
-cmake --build "$work/build" --target qwen -j 3
+/usr/bin/make -C "$src" -r -j 3 libqwen.dylib
 stage=音频与界面
 print '3/5  制作音频组件和 Mac 窗口…' >&3
 app="$work/SoftVoice.app"
@@ -56,31 +53,19 @@ mv "$src/base" "$app/Contents"
 mkdir "$app/Contents/MacOS"
 res="$app/Contents/Resources"
 native="$res/.macos"
-cp "$work/build/libqwen.dylib" "$native"
+cp "$src/libqwen.dylib" "$native"
 clang -mmacosx-version-min=26.2 -std=c11 -O2 -Wall -Wextra -dynamiclib "$src/macos/audio.c" -install_name @rpath/audio.dylib -framework AudioToolbox -framework CoreAudio -o "$native/audio.dylib"
 clang -mmacosx-version-min=26.2 -fobjc-arc -Os -Werror -Wno-deprecated-declarations -framework Cocoa -o "$app/Contents/MacOS/SoftVoice" "$src/macos/preview/Listen.m"
 stage=签名
-print '4/5  创建本机临时签名，核对模型和接口…' >&3
+print '4/5  创建本机临时签名和校验记录…' >&3
 for lib in "$native/libqwen.dylib" "$native/audio.dylib"; do
   codesign --force -s - --timestamp=none "$lib"
 done
-(
- cd "$res"
- ./python/bin/python3.12 -IBS - "$src/versions.json" <<'PY'
-import json,sys,hashlib,ctypes
-from pathlib import Path
-root=Path.cwd()
-sys.path[:0]=[str(root/x) for x in ('.','.macos','vendor')]
-info=json.loads(Path(sys.argv[1]).read_text())
-for key,name in [('sha256','libqwen.dylib'),('audio','audio.dylib')]:
-    with (root/'.macos'/name).open('rb') as f:info[key]=hashlib.file_digest(f,'sha256').hexdigest()
-(root/'.macos/build.json').write_text(json.dumps(info,indent=2)+'\n')
-from softvoice_stream import apple,runtime
-cfg,_=runtime.checked_files(cache_checksums=False)
-runtime.bind(ctypes.CDLL(cfg['dll']))
-apple.Playback(silent=True)
-PY
-)
+receipt="$native/build.json"
+plutil -convert xml1 -o "$receipt" "$src/versions.json"
+plutil -insert sha256 -string "$(digest "$native/libqwen.dylib")" "$receipt"
+plutil -insert audio -string "$(digest "$native/audio.dylib")" "$receipt"
+plutil -convert json "$receipt"
 codesign --force -s - --timestamp=none "$app"
 stage=验签
 print '5/5  验证应用完整性…' >&3
