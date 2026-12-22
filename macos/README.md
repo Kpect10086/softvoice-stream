@@ -4,6 +4,8 @@
 
 [M4 整机报告](../results/apple-silicon-m4.md) · [逐句测量](../results/apple-silicon-m4.csv) · [第三方许可](../THIRD_PARTY_NOTICES.md)
 
+如需构建可双击的本地试听包，请看[离线打包与验收](preview/README.md)。当前包只有临时签名。
+
 ## 安装
 
 从包含本补丁的分支或源码包开始，进入能看到 `macos/` 和 `run.py` 的目录。下面的步骤只在仓库内创建虚拟环境、构建目录和输出文件。Python、Git 和编译器可能使用各自的缓存。
