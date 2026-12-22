@@ -1,5 +1,7 @@
 # SoftVoice Stream
 
+[Apple Silicon Mac 源码安装与试听（Metal、Core Audio）](macos/README.md) · [M4 测试报告](results/apple-silicon-m4.md)
+
 **[下载 Windows x64 完整安装包（含模型，支持离线导入音色）](https://github.com/Kpect10086/softvoice-stream/releases/latest/download/SoftVoice-Stream-Windows-x64-Full.zip)**　·　[轻量包](https://github.com/Kpect10086/softvoice-stream/releases/latest/download/SoftVoice-Stream-Windows-x64-Lite.zip)　·　[安装和导入指南](INSTALL.md)
 
 完整解压，双击 **Start.cmd**，按 **1** 试听，按 **2** 导入 WAV、轻核 ZIP 或 .svvoice。完整包内置轻核 0.5.8 运行环境、Q8 权重与音色编码器片段。中英日合成使用种子 56。使用 Windows 10/11 x64，显卡需要支持 Vulkan。模型与第三方软件许可见[发行说明](DISTRIBUTION.md)。
