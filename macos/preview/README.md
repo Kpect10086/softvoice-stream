@@ -1,8 +1,30 @@
-# Apple Silicon 离线试听包
+# Apple Silicon Mac 离线试听
 
-这个目录供维护者构建和验收。应用获系统允许启动后，可在窗口中输入 1 到 60 个字符，选择自动识别或中、英、日文，再点「播放」。使用默认输出设备，「停止」结束当前子进程。每次播放都要加载模型。应用不提供音色导入、后台服务或 WAV 导出。
+## 只想听声音
 
-**当前生成的是临时签名的测试包。** 在[全新 macOS 虚拟机测试](../../results/macos-preview.md)中，两个测试包经 Safari 下载后均能离线解压，但首次双击均被系统阻止。请保留系统安全保护，记录实际提示。临时签名不能代替正式分发签名或 Apple 公证。
+选择 **SoftVoice-0.3-arm64.zip**，约 1.13 GB。这个文件包含应用、模型、公开合成音色和运行环境。首次使用也不需要另装 Python、Xcode 或编译器。目标系统为苹果芯片 Mac，构建下限为 macOS 26.2，实际测试范围见[验收记录](../../results/macos-preview.md)。当前是预览版，正式下载地址以[上游 Releases](https://github.com/Kpect10086/softvoice-stream/releases)实际列出的文件为准。没有对应附件时，请勿把 GitHub 的 Source code 当成应用。
+
+1. 先确认下载来源和对应版本的 SHA-256。用访达双击 ZIP，打开解压出的 **SoftVoice.app**。
+2. 输入一句中文、英文或日文，最长 60 个字符，点「播放」。可以使用自动识别或手动指定语言。声音从系统默认扬声器或耳机输出。
+3. 要换句，点「停止」，改文字再点「播放」。每次都要加载模型，请等窗口提示完成。关闭窗口即可退出。
+
+这个版本提供单句试听，使用公开参考音色。需要 WAV 文件、命令行或本机 HTTP 服务时，请看[源码版指南](../README.md)。
+
+### 系统提示无法验证开发者
+
+当前测试包使用本机临时签名（ad hoc），没有 Developer ID 或 Apple 公证。下载后首次打开可能被系统阻止。请先确认文件来源、版本和摘要。摘要一致只能确认内容相同，不能证明发布者身份。来源不明、提示损坏或检测到恶意软件时请停止。
+
+若你清楚风险并确认信任此版本，可按 [Apple 官方说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)，在尝试打开后，进入「系统设置 → 隐私与安全性」，核对被阻止的名称，仅为这一项选择「仍要打开」，按系统提示验证。受管理设备可能不能添加例外。请保留系统安全保护。
+
+### 能打开但没有声音
+
+先检查默认输出设备和窗口里的状态。虚拟机的 Metal 设备可能缺少解码所需的运算。勾选「CPU 兼容模式」再点播放，程序会先生成整句，等待时间较长。此模式仍使用同一份权重和参考音色，不承诺两种设备输出逐样本相同。若仍失败，请附上窗口显示的阶段、错误码、芯片和系统版本，无需发原文或私人录音。
+
+## 可选的本机编译
+
+如果希望自己编译，请单独下载 **SoftVoice-Build-arm64.zip**，约 1.15 GB。解压后阅读「先读我.txt」，保留整个文件夹，双击「一键编译.command」。首次安装 Apple [命令行工具](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)需要联网，安装好再双击一次。脚本或附带工具也可能触发系统安全提示，请逐项确认来源。不要输入开发者账号，也不要向脚本提供管理员密码。
+
+工具会校验原料，从源码构建推理库、音频库和界面，随后生成本机签名并验签。模型、Python、NumPy、CMake 和 Ninja 已随包提供。完成后访达选中新的 SoftVoice.app。每次制作单独保存，不覆盖旧版。可只保留应用，连同模型一起删除时移除应用和下载的套件。若编译失败，请查看同目录的「制作记录.txt」，分享前删去本地路径。这条路径没有使用 Personal Team 的描述文件，不需要每七天重签，仍不具备公开发行身份。
 
 ## 在构建机复现
 
@@ -21,11 +43,11 @@ export CXXFLAGS="$CFLAGS"
 python -B macos/setup.py "$archive" -j 3
 PYTHONPATH=.macos python -B -m unittest discover -s tests
 python -IB macos/preview/package.py "$archive"
-(cd dist/preview && shasum -a 256 -c *.sha256)
-python -B macos/preview/verify.py dist/preview/SoftVoice-Mac-arm64-preview.zip
+(cd dist/preview && shasum -a 256 -c SHA256SUMS)
+python -B macos/preview/verify.py dist/preview/SoftVoice-0.3-arm64.zip
 ```
 
-构建目录中不要混入个人文件。脚本从本次构建的 .macos 中按文件列表收录推理组件，然后复制独立标准库、NumPy 和[来源声明](NOTICES.md)，检查本机路径、动态链接、权重、ABI 和签名。应用以隔离模式启动包内 Python，标准输入传递一句 JSON，禁用校验缓存和字节码写入。它不使用系统 Python，也不在启动时下载文件。重新打包时用 `--out` 指定新目录。构建可重复执行，不保证不同 SDK 生成完全相同的二进制。
+生成两个独立 ZIP 和 SHA256SUMS。准备 .macos 后，打包器再次提取固定版本的原生源码，应用兼容性补丁，调用与用户相同的编译脚本生成应用。内置版本信息的 adapter 指向 0.2 源码基线，0.3 的变化由源码、补丁和套件清单共同记录。构建目录中不要混入个人文件。脚本从本次构建的 .macos 中按文件列表收录推理组件，然后复制独立标准库、NumPy 和[来源声明](NOTICES.md)，检查本机路径、动态链接、权重、ABI 和签名。应用以隔离模式启动包内 Python，标准输入传递一句 JSON，禁用校验缓存和字节码写入。它不使用系统 Python，也不在启动时下载文件。重新打包时用 `--out` 指定新目录。构建可重复执行，不保证不同 SDK 生成完全相同的二进制。
 
 ## 两层验收
 

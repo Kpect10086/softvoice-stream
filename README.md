@@ -1,6 +1,6 @@
 # SoftVoice Stream
 
-[Apple Silicon Mac 源码安装与试听（Metal、Core Audio）](macos/README.md) · [M4 测试报告](results/apple-silicon-m4.md)
+[Mac 离线试听包指南（预览版）](macos/preview/README.md) · [Apple Silicon Mac 源码安装与试听（Metal、Core Audio）](macos/README.md) · [M4 测试报告](results/apple-silicon-m4.md)
 
 **[下载 Windows x64 完整安装包（含模型，支持离线导入音色）](https://github.com/Kpect10086/softvoice-stream/releases/latest/download/SoftVoice-Stream-Windows-x64-Full.zip)**　·　[轻量包](https://github.com/Kpect10086/softvoice-stream/releases/latest/download/SoftVoice-Stream-Windows-x64-Lite.zip)　·　[安装和导入指南](INSTALL.md)
 
