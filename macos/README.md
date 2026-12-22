@@ -4,7 +4,7 @@
 
 [M4 整机报告](../results/apple-silicon-m4.md) · [逐句测量](../results/apple-silicon-m4.csv) · [第三方许可](../THIRD_PARTY_NOTICES.md)
 
-如需构建可双击的本地试听包，请看[离线打包与验收](preview/README.md)。当前临时签名包在新装 macOS 虚拟机中经浏览器下载后，离线双击被系统拦截。详见[验收结果](../results/macos-preview.md)。
+只想输入一句话听声音，可以看[离线试听与本机编译](preview/README.md)。0.3 试听包无需另装开发工具。在测试虚拟机里，下载后首次双击被系统拦截。仅为该应用确认「仍要打开」并通过管理员验证后，CPU 兼容模式可断网播放。详见[验收结果](../results/macos-preview.md)。
 
 ## 安装
 

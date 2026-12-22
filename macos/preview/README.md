@@ -22,7 +22,7 @@
 
 ## 可选的本机编译
 
-如果希望自己编译，请单独下载 **SoftVoice-Build-arm64.zip**，约 1.15 GB。解压后阅读「先读我.txt」，保留整个文件夹，双击「一键编译.command」。首次安装 Apple [命令行工具](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)需要联网，安装好再双击一次。脚本或附带工具也可能触发系统安全提示，请逐项确认来源。不要输入开发者账号，也不要向脚本提供管理员密码。
+如果希望自己编译，请单独下载 **SoftVoice-Build-arm64.zip**，约 1.15 GB。解压后阅读「先读我.txt」。建议把整个 SoftVoice Build 文件夹移到访达「前往 → 个人」打开的目录，再双击里面的「一键编译.command」。首次安装 Apple [命令行工具](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)需要联网，安装好再双击一次。测试时脚本本身也触发了系统拦截。请按上文方法核对「一键编译.command」，它需要单独确认。若附带工具也触发系统安全提示，请逐项确认来源。不要输入开发者账号，也不要向脚本提供管理员密码。
 
 工具会校验原料，从源码构建推理库、音频库和界面，随后生成本机签名并验签。模型、Python、NumPy、CMake 和 Ninja 已随包提供。完成后访达选中新的 SoftVoice.app。每次制作单独保存，不覆盖旧版。可只保留应用，连同模型一起删除时移除应用和下载的套件。若编译失败，请查看同目录的「制作记录.txt」，分享前删去本地路径。这条路径没有使用 Personal Team 的描述文件，不需要每七天重签，仍不具备公开发行身份。
 
