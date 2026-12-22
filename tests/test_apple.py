@@ -79,7 +79,7 @@ class AppleRuntime(unittest.TestCase):
             self.assertIs(runtime.select_device(devices, None), devices[0])
             with self.assertRaisesRegex(ValueError, "macos/run.sh --devices"):
                 runtime.select_device(devices, 9)
-        with patch.object(runtime, "IS_MAC", False):
+        with patch.object(runtime, "IS_MAC", False), patch.object(runtime, "IS_LINUX", False):
             with self.assertRaisesRegex(ValueError, "Run.cmd --devices"):
                 runtime.select_device(devices, 9)
 
@@ -91,6 +91,7 @@ class AppleRuntime(unittest.TestCase):
         gpu = {"index": 2, "vendorId": 0x10DE, "kind": "discrete"}
         with (
             patch.object(runtime, "IS_MAC", False),
+            patch.object(runtime, "IS_LINUX", False),
             patch.object(runtime, "loading_requirement", return_value=4),
             patch.object(runtime, "check_ram") as check,
             patch.object(runtime.C, "windll", create=True) as windows,

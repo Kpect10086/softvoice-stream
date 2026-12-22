@@ -88,12 +88,16 @@ def preview(w, line, language, cache, playback=None):
     with playback or nullcontext() as player:
         start = time.perf_counter()
         meta = w.synth(line, lang, receive, cache=cache)
+        elapsed = time.perf_counter() - start
     y = np.concatenate(parts)
     idx = np.flatnonzero(np.abs(y.astype("i4")) > 327)
     first = f"{1000 * (stamps[0] + idx[0] / SR):.1f} ms" if len(idx) else "低于阈值"
     print(
         f"{'缓存' if meta['hit'] else '新合成'} · 进程内预计起音 {first} · 音频 {len(y) / SR:.2f} s"
     )
+    if sys.platform == "linux":
+        phase = "缓存读取" if meta["hit"] else "本次生成"
+        print(f"首块 {stamps[0] * 1000:.1f} ms · {phase} {elapsed * 1000:.1f} ms")
     write_file(lang, y)
 
 
@@ -107,7 +111,7 @@ def main():
     )
     action.add_argument("--text", metavar="TEXT", help="write one WAV")
     action.add_argument("--serve", action="store_true", help="serve on 127.0.0.1 only")
-    action.add_argument("--devices", action="store_true", help="list GPU devices")
+    action.add_argument("--devices", action="store_true", help="list synthesis devices")
     action.add_argument(
         "--bench", action="store_true", help="run a local HTTP benchmark"
     )
@@ -119,7 +123,7 @@ def main():
     action.add_argument(
         "--test", action="store_true", help="run unit tests without the GPU"
     )
-    ap.add_argument("--device", type=int, help="explicit GPU index")
+    ap.add_argument("--device", type=int, help="explicit device index")
     ap.add_argument("--port", type=int, default=18029)
     ap.add_argument("--lang", default="auto", choices=["auto", "zh", "en", "ja"])
     ap.add_argument("--stable", action="store_true", help="add a larger startup buffer")
@@ -174,7 +178,7 @@ def main():
             raise RuntimeError("没有找到可用的 GPU。")
         return
     if len(options) > 1 and args.device is None and sys.stdin.isatty():
-        args.device = int(input("请选择显卡编号 / GPU index > "))
+        args.device = int(input("请选择设备编号 / device index > "))
     device = select_device(options, args.device)
     print(f"正在加载 {device['name']} …", flush=True)
     start = time.perf_counter()

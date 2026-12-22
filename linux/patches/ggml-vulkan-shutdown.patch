@@ -1,0 +1,37 @@
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+index 5587dfc..559d0d7 100644
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -16578,4 +16578,32 @@ void ggml_vk_debug_label::begin(vk_context & ctx, const std::string & name) {
+     subctx->debug_labels.push_back(name);
+     ggml_vk_cmd_label_begin(subctx->s->buffer->buf, subctx->debug_labels.back().c_str());
+ }
+
++// Process exit only, after the Linux CLI has closed every qt_context.
++// The pinned backend retains VkDevice via its buffer type and sync staging.
++// Break those cycles before the driver unloads, not between syntheses.
++extern "C" __attribute__((visibility("default"))) void softvoice_vk_shutdown();
++void softvoice_vk_shutdown() {
++    if (!vk_instance_initialized) {
++        return;
++    }
++    for (const auto & dev : vk_instance.devices) {
++        // One owner each in the registry, the buffer type and (if present)
++        // the staging buffer. Do not touch a device still in use.
++        if (dev && (!dev->buffer_type.context ||
++                    (dev->sync_staging && dev->sync_staging.use_count() != 1) ||
++                    dev.use_count() != 2 + int(bool(dev->sync_staging)))) {
++            return;
++        }
++    }
++    for (auto & dev : vk_instance.devices) {
++        if (dev) {
++            ggml_vk_destroy_buffer(dev->sync_staging);
++            delete static_cast<ggml_backend_vk_buffer_type_context *>(dev->buffer_type.context);
++            dev->buffer_type.context = nullptr;
++            dev.reset();
++        }
++    }
++    vk_instance.instance.destroy();
++    vk_instance_initialized = false;
++}
