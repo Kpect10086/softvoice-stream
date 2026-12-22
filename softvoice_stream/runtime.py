@@ -19,7 +19,11 @@ from coopanion_soft_voice.native_capabilities import (
 )
 from coopanion_soft_voice.speech_text import complete_native_piece
 
-ROOT = Path(sys.executable).resolve().parents[1]
+IS_MAC = sys.platform == "darwin"
+if IS_MAC:
+    from . import apple
+
+ROOT = apple.ROOT if IS_MAC else Path(sys.executable).resolve().parents[1]
 MANIFEST = "2a9de73f82aac5447bd191b5d585cf37e98eec3d4226243df0cfebdadf38dbfb"
 AUXILIARY = {
     "libc++.dll": "81fb50f0866840d7e5a1d35d48cf31adc02f623a61d8b77daf62881e1e59401b",
@@ -36,15 +40,19 @@ def checked_files():
     cfg = json.loads(manifest.read_text(encoding="utf-8"))["runtime"]
     fixed = cfg["speechOnly"]
     receipts = Path(__file__).resolve().parents[1] / ".cache" / "checksums"
-    for key in ("model", "codec", "dll"):
+    keys = ("model", "codec") if IS_MAC else ("model", "codec", "dll")
+    for key in keys:
         path = (ROOT / cfg[key]).resolve()
         if not path.is_relative_to(ROOT):
             raise ValueError("Unexpected portable file location")
         expected = cfg["dllSha256"] if key == "dll" else fixed["hashes"][key]
         integrity_cache.verify(path, expected, None if key == "dll" else receipts)
         cfg[key] = str(path)
-    for name, digest in AUXILIARY.items():
-        integrity_cache.verify(ROOT / "native" / name, digest)
+    if IS_MAC:
+        cfg["dll"] = apple.verify_library(ROOT, integrity_cache.verify)
+    else:
+        for name, digest in AUXILIARY.items():
+            integrity_cache.verify(ROOT / "native" / name, digest)
     integrity_cache.verify(config.reference(), fixed["referenceSha256"])
     feature_path = ROOT / "voice-features.json"
     integrity_cache.verify(feature_path, fixed["featuresSha256"])
@@ -55,18 +63,19 @@ def checked_files():
 
 
 def devices():
-    return native_engine.vulkan_devices()
+    return apple.devices() if IS_MAC else native_engine.vulkan_devices()
 
 
 def select_device(items, requested):
     if not items:
-        raise RuntimeError("没有找到 Vulkan GPU，请检查显卡驱动。")
+        raise RuntimeError("没有找到可用的 GPU，请检查运行环境。")
     if requested is None and len(items) == 1:
         return items[0]
     for dev in items:
         if str(dev["index"]) == str(requested):
             return dev
-    raise ValueError("请先运行 Run.cmd --devices，再用 --device 编号明确选择一个 GPU。")
+    launcher = "./macos/run.sh" if IS_MAC else "Run.cmd"
+    raise ValueError(f"请先运行 {launcher} --devices，再用 --device 编号明确选择一个 GPU。")
 
 
 def check_ram(minimum):
@@ -94,6 +103,8 @@ def check_ram(minimum):
 
 
 def configure(cfg, device):
+    if IS_MAC:
+        return apple.configure(cfg, device)
     check_ram(loading_requirement(cfg))
     cfg.update(deviceType=device["kind"], vendorId=device.get("vendorId"))
     native_engine.configure_vulkan(cfg)
@@ -159,7 +170,8 @@ class NativeVoice:
             codes.copy() if baseline else np.pad(codes, ((0, 0), (0, 8)), mode="edge")
         )
         configure(cfg, device)
-        self.directory = os.add_dll_directory(str(ROOT / "native"))
+        if not IS_MAC:
+            self.directory = os.add_dll_directory(str(ROOT / "native"))
         try:
             self.dll = C.CDLL(cfg["dll"])
             init = bind(self.dll)

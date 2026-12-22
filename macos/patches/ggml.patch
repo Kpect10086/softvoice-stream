@@ -1,0 +1,85 @@
+--- a/src/ggml-metal/ggml-metal-device.cpp
++++ b/src/ggml-metal/ggml-metal-device.cpp
+@@ -1057,6 +1057,17 @@
+                 nsg = N_SG_Q8_0;
+                 nr0 = N_R0_Q8_0;
+                 smem = 32*sizeof(float)*N_R0_Q8_0;
++                // Limit the alternate ABI to contiguous CodePredictor matrices.
++                // Four SIMD groups, four complete rows. Leave all other shapes to ggml.
++                if (getenv("SOFTVOICE_METAL_FAST") && !strncmp(op->src[0]->name, "code_pred.", 10) &&
++                    tsrc1 == GGML_TYPE_F32 && ne12 == 1 && ne13 == 1 && ne02 == 1 && ne03 == 1 &&
++                    ne11 <= 2 && ne00 % 32 == 0 && ne01 % 4 == 0 && nsg == 4 &&
++                    ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op->src[1]) &&
++                    ggml_is_contiguous(op) && uintptr_t(op->src[1]->data) % 16 == 0) {
++                    nr0 = 4;
++                    suffix = "_sv4";
++                    smem = 16*sizeof(float);
++                }
+             } break;
+         case GGML_TYPE_MXFP4:
+             {
+--- a/src/ggml-metal/ggml-metal-ops.cpp
++++ b/src/ggml-metal/ggml-metal-ops.cpp
+@@ -3970,7 +3970,8 @@
+                 }
+             }
+         } else {
+-            nwg = 32;
++            // A single workgroup covers short prediction KV windows without a split/reduce.
++            nwg = ne11 <= ncpsg && getenv("SOFTVOICE_METAL_FAST") ? 1 : 32;
+             nsg = 1;
+             while (2*nwg*nsg*ncpsg < ne11 && nsg < 4) {
+                 nsg *= 2;
+--- a/src/ggml-metal/kernels/mul_mv.metal
++++ b/src/ggml-metal/kernels/mul_mv.metal
+@@ -3396,3 +3396,50 @@
+ template [[host_name("kernel_mul_mv_id_iq4_nl_f32")]]  kernel kernel_mul_mv_id_t kernel_mul_mv_id<mmv_fn<kernel_mul_mv_iq4_nl_f32_impl <N_R0_IQ4_NL>>>;
+ template [[host_name("kernel_mul_mv_id_iq4_xs_f32")]]  kernel kernel_mul_mv_id_t kernel_mul_mv_id<mmv_fn<kernel_mul_mv_iq4_xs_f32_impl <N_R0_IQ4_XS>>>;
+ template [[host_name("kernel_mul_mv_id_tq2_0_f32")]]   kernel kernel_mul_mv_id_t kernel_mul_mv_id<mmv_fn<kernel_mul_mv_tq2_0_f32_impl  <N_R0_TQ2_0>>>;
++
++// Q8_0 CodePredictor projections for the single-stream Apple GPU path.
++template<short R>
++kernel void sv_cp_q8(
++        constant ggml_metal_kargs_mul_mv & args,
++        device const char * src0,
++        device const char * src1,
++        device char * dst,
++        threadgroup char * shmem [[threadgroup(0)]],
++        uint3 gid [[threadgroup_position_in_grid]],
++        ushort lane [[thread_index_in_simdgroup]],
++        ushort sg [[simdgroup_index_in_threadgroup]]) {
++    const int base = gid.x * R;
++    const int col = (lane & 3) * 8;
++    const int blocks = args.ne00 / QK8_0;
++    device const float * x = (device const float *)(src1 + gid.y*args.nb11);
++    device const block_q8_0 * w = (device const block_q8_0 *)src0 + base*blocks;
++    float acc[R] = {};
++    for (int b = sg*8 + (lane >> 2); b < blocks; b += FC_mul_mv_nsg*8) {
++        const float4 lo = ((device const float4 *)(x + b*32 + col))[0];
++        const float4 hi = ((device const float4 *)(x + b*32 + col))[1];
++        FOR_UNROLL (short r=0; r<R; ++r) {
++            device const block_q8_0 & q = w[r*blocks+b];
++            device const packed_char4 * bytes = (device const packed_char4 *)(q.qs+col);
++            const char4 a = bytes[0], c = bytes[1];
++            float s = 0.0f;
++            FOR_UNROLL (short i=0; i<4; ++i) { s += a[i]*lo[i]; }
++            FOR_UNROLL (short i=0; i<4; ++i) { s += c[i]*hi[i]; }
++            acc[r] += s*q.d;
++        }
++    }
++    threadgroup float * partial = (threadgroup float *)shmem;
++    FOR_UNROLL (short r=0; r<R; ++r) {
++        const float z = simd_sum(acc[r]);
++        if (lane==0) partial[r*4+sg] = z;
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    if (sg==0) {
++        device float * y = (device float *)dst + gid.y*args.ne0 + base;
++        FOR_UNROLL (short r=0; r<R; ++r) {
++            const float z = simd_sum(lane<4 ? partial[r*4+lane] : 0.0f);
++            if (lane==0) y[r]=z;
++        }
++    }
++}
++typedef decltype(sv_cp_q8<4>) sv_cp_fn;
++template [[host_name("kernel_mul_mv_q8_0_f32_sv4")]] kernel sv_cp_fn sv_cp_q8<4>;
