@@ -10,8 +10,6 @@
 
 ## Apple Silicon 预览版
 
-[试听应用](macos/preview/README.md)的组件与 Windows 包不同，许可证随应用存放在 Contents/Resources/Licenses。详细清单见 [NOTICES](macos/preview/NOTICES.md)。兼容版对解码图做设备能力检查，保留上游模型和参考音色。仅可选编译套件包含额外的构建工具，未将其放入试听应用。
+[试听应用](macos/preview/README.md)的组件与 Windows 包不同，许可证随应用存放在 Contents/Resources/Licenses。详细清单见 [NOTICES](macos/preview/NOTICES.md)。兼容版对解码图做设备能力检查，保留上游模型和参考音色。0.3.1 编译套件在制包时使用 [CMake 4.5.1](https://pypi.org/project/cmake/4.5.1/) 和 [Ninja 1.13.2](https://pypi.org/project/ninja/1.13.2/) 生成构建规则与 Metal 源文件，不分发这两个工具。用户端使用本机安装的 Apple 命令行工具。
 
-- [CMake 4.5.1](https://pypi.org/project/cmake/4.5.1/) 包含程序、模块和模板，声明见 Sources/tools/share/cmake-4.5/Licenses 和 Sources/tools/notices/cmake-4.5.1。
-- [Ninja 1.13.2](https://pypi.org/project/ninja/1.13.2/) 的声明见 Sources/tools/notices/ninja-1.13.2。
-- 经过补丁处理的 qwentts.cpp 与 ggml 分别保留 Sources/qwen/LICENSE 和 Sources/qwen/ggml/LICENSE。套件自带的运行环境及模型声明位于 Sources/base/Resources/Licenses。
+经过补丁处理的 qwentts.cpp 与 ggml 分别保留 Sources/qwen/LICENSE 和 Sources/qwen/ggml/LICENSE。由 ggml 内核生成的 Metal 文本与汇编位于 Sources/generated。套件自带的运行环境及模型声明位于 Sources/base/Resources/Licenses。
