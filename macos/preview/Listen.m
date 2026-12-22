@@ -1,10 +1,11 @@
 #import <Cocoa/Cocoa.h>
+#include <sys/sysctl.h>
 
 @interface Listen : NSObject <NSApplicationDelegate>
 @property(strong) NSWindow *window;
 @property(strong) NSTextField *entry, *status;
 @property(strong) NSPopUpButton *language;
-@property(strong) NSButton *play, *stop;
+@property(strong) NSButton *play, *stop, *cpu;
 @property(strong) NSTask *task;
 @end
 
@@ -18,7 +19,7 @@
                                         defer:NO];
     self.window = w;
     w.releasedWhenClosed = NO;
-    w.title = @"SoftVoice · 离线试听";
+    w.title = @"SoftVoice 0.3 · 离线试听";
     [w center];
     NSView *v = w.contentView;
     NSTextField *title = [NSTextField labelWithString:@"输入一句话"];
@@ -50,10 +51,13 @@
     self.stop.enabled = NO;
     self.stop.frame = NSMakeRect(305, 25, 93, 36);
     [v addSubview:self.stop];
-    NSTextField *note = [NSTextField labelWithString:@"公开音色  ·  离线合成  ·  不保存文本"];
-    note.textColor = NSColor.secondaryLabelColor;
-    note.frame = NSMakeRect(27, 31, 270, 22);
-    [v addSubview:note];
+    self.cpu = [NSButton checkboxWithTitle:@"CPU 兼容模式（等整句生成后播放）" target:nil action:NULL];
+    self.cpu.frame = NSMakeRect(26, 26, 275, 32);
+    int guest = 0;
+    size_t len = sizeof(guest);
+    if (!sysctlbyname("kern.hv_vmm_present", &guest, &len, NULL, 0) && guest)
+        self.cpu.state = NSControlStateValueOn;
+    [v addSubview:self.cpu];
     [w makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
     [self.entry selectText:nil];
@@ -80,6 +84,8 @@
     p.executableURL = [r URLByAppendingPathComponent:@"python/bin/python3.12"];
     p.currentDirectoryURL = r;
     p.arguments = @[ @"-I", @"-B", @"-S", [[r URLByAppendingPathComponent:@"listen.py"] path] ];
+    BOOL cpuMode = self.cpu.state == NSControlStateValueOn;
+    if (cpuMode) p.arguments = [p.arguments arrayByAddingObject:@"--cpu"];
     p.environment = @{
         @"PATH" : @"/usr/bin:/bin",
         @"LANG" : @"en_US.UTF-8",
@@ -88,18 +94,42 @@
     };
     NSPipe *pipe = [NSPipe pipe];
     p.standardInput = pipe;
-    p.standardOutput = NSFileHandle.fileHandleWithNullDevice;
+    // Dedicated helper only emits bounded progress labels and two Core Audio counters.
+    NSPipe *progress = [NSPipe pipe];
+    p.standardOutput = progress;
     p.standardError = NSFileHandle.fileHandleWithNullDevice;
     p.terminationHandler = ^(NSTask *ended) {
+      NSData *data = [progress.fileHandleForReading readDataToEndOfFile];
+      NSString *events = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
       dispatch_async(dispatch_get_main_queue(), ^{
         if (self.task != ended)
             return;
         self.task = nil;
         self.play.enabled = YES;
         self.stop.enabled = NO;
-        self.status.stringValue = ended.terminationStatus == 0
-                                      ? @"播放完成。可修改文字后再次播放。"
-                                      : @"播放失败。请检查应用完整性、Metal 支持和输出设备。";
+        self.cpu.enabled = YES;
+        NSString *mode = cpuMode ? @"CPU" : @"Metal";
+        for (NSString *line in [events componentsSeparatedByString:@"\n"]) {
+            if ([line hasPrefix:@"SV:unsupported:"]) {
+                self.status.stringValue = [NSString stringWithFormat:@"Metal 不支持 %@。已选择 CPU，请再点播放。", [line substringFromIndex:[@"SV:unsupported:" length]]];
+                self.cpu.state = NSControlStateValueOn;
+                return;
+            }
+        }
+        if (ended.terminationStatus == 0) {
+            self.status.stringValue = [mode stringByAppendingString:
+                [events containsString:@"欠载 0 次"] ? @" 播放完成，未检测到欠载。" : @" 播放完成，请留意是否断音。"];
+            return;
+        }
+        NSString *stage = @"启动 Python 或导入组件";
+        if ([events containsString:@"SV:device"]) stage = @"检查计算设备";
+        if ([events containsString:@"SV:model"]) stage = @"校验或加载语音模型";
+        if ([events containsString:@"SV:synth"]) stage = @"生成语音";
+        if ([events containsString:@"SV:output"] && (cpuMode || ![events containsString:@"SV:synth"])) stage = @"打开输出设备";
+        if ([events containsString:@"SV:drain"]) stage = @"等待音频输出";
+        self.status.stringValue = [NSString stringWithFormat:@"%@ · %@失败（%@ %d）。%@",mode,stage,
+            ended.terminationReason == NSTaskTerminationReasonUncaughtSignal ? @"信号" : @"退出码",
+            ended.terminationStatus, cpuMode ? @"请检查组件和设备。" : @"可试 CPU 兼容模式。"];
       });
     };
     if (![p launchAndReturnError:NULL]) {
@@ -108,8 +138,9 @@
     }
     self.task = p;
     self.play.enabled = NO;
+    self.cpu.enabled = NO;
     self.stop.enabled = YES;
-    self.status.stringValue = @"正在加载模型并朗读，请稍候…";
+    self.status.stringValue = cpuMode ? @"CPU 正在生成整句，完成后会自动播放…" : @"Metal 正在加载模型并朗读，请稍候…";
     [pipe.fileHandleForWriting writeData:input error:NULL];
     [pipe.fileHandleForWriting closeFile];
 }
@@ -120,6 +151,7 @@
     self.task = nil;
     self.play.enabled = YES;
     self.stop.enabled = NO;
+    self.cpu.enabled = YES;
     self.status.stringValue = @"已停止。";
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app {

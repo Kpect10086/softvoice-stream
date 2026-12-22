@@ -33,10 +33,10 @@ def verify_library(root, verify):
 
 
 def configure(cfg, device):
-    if device["kind"] != "Metal" or device["index"] != 0:
-        raise ValueError("Expected the default Metal device")
+    if device["kind"] not in ("CPU","Metal") or device["index"] != 0:
+        raise ValueError("Unknown backend")
     os.environ.update(
-        GGML_BACKEND="MTL0",
+        GGML_BACKEND="CPU" if device["kind"] == "CPU" else "MTL0",
         QWEN_CPU_THREADS="4",
         QWEN_TTS_KV_CONTEXT=str(cfg["kvContext"]),
         QWEN_TTS_COMPACT_GRAPHS="1",
