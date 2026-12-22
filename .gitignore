@@ -26,3 +26,5 @@ voices/
 encoders/
 *.tgz
 Thumbs.db
+
+/.macos/
