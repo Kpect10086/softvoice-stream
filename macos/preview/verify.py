@@ -1,4 +1,5 @@
 """Exercise a trusted preview ZIP on macOS. Applies restrictions only to test children."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -58,7 +59,7 @@ def require(test, msg):
         raise RuntimeError(msg)
 
 
-def verify(archive):
+def verify(archive, *, cpu=False):
     with tempfile.TemporaryDirectory(prefix="Voice Test 试听 ", dir="/private/tmp") as root:
         work = Path(root)
         subprocess.run(["ditto", "-x", "-k", archive, work], check=True)
@@ -87,15 +88,20 @@ def verify(archive):
         require(marker.is_relative_to("/Users") and Path("/usr/bin/clang").exists(),
                 "Run from a checkout under /Users on the developer Mac")
         print(run(["-c", CONTROL, marker, "/usr/bin/clang"]).strip(), flush=True)
-        listen = ["listen.py", "--silent"]
+        mode = ["--cpu"] if cpu else []
+        listen = ["listen.py", "--silent", *mode]
         tests = [("zh", "风吹过竹林，远处传来清脆的钟声。"),
                  ("en", "A green boat crossed the river just before sunrise."),
                  ("ja", "明日の朝は、駅の前で会いましょう。")]
         for lang, line in tests:
             output = run(listen, line)
+            expected_order = ("SV:synth", "SV:output") if cpu else ("SV:output", "SV:synth")
+            first, second = expected_order
+            require(0 <= output.find(first) < output.find(second) < output.find("SV:drain"),
+                    "Unexpected synthesis and playback order")
             require(re.search(r"· [1-9][0-9]* 帧 · 欠载 0 次", output), output[-500:])
             print(lang, output.strip(), flush=True)
-        run(["-c", STOP, "--silent"], "让我们从第一站开始，一起看看接下来会遇到哪些有趣的风景。",
+        run(["-c", STOP, "--silent", *mode], "让我们从第一站开始，一起看看接下来会遇到哪些有趣的风景。",
             expected=-signal.SIGTERM)
         output = run(listen, "现在重新开始播放。")
         require("欠载 0 次" in output, "replay failed")
@@ -116,4 +122,8 @@ def verify(archive):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).resolve(strict=True))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--cpu", action="store_true", help="Verify full-phrase CPU playback")
+    args = parser.parse_args()
+    verify(args.archive.resolve(strict=True), cpu=args.cpu)
