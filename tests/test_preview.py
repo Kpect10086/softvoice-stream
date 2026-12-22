@@ -86,3 +86,37 @@ class TestPreview(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in out.rglob("*.gguf")),
                          ["codec-speech-only-Q8.gguf", "model-speech-only-Q8.gguf"])
         self.assertFalse((out / ".macos" / package.LIGHT / "assets/phrase-cache").exists())
+
+    def test_reject_symlink_before_sealing(self):
+        source = self.root / "Sources"
+        source.mkdir()
+        (source / "unrelated").symlink_to(self.root)
+        with self.assertRaisesRegex(ValueError, "link"):
+            package.seal(self.root)
+        self.assertFalse((self.root / "一键编译.command").exists())
+
+    def test_manifest_changes_with_inputs(self):
+        source = self.root / "Sources"
+        source.mkdir()
+        sample = source / "移动 路径.txt"
+        sample.write_text("first")
+        command = package.seal(self.root)
+        index = self.root / "SHA256SUMS"
+        previous = package.build.digest(index)
+        self.assertIn(previous, command.read_text())
+        sample.write_text("second")
+        package.seal(self.root)
+        self.assertNotEqual(previous, package.build.digest(index))
+        self.assertIn(package.build.digest(index), command.read_text())
+        self.assertNotIn(previous, command.read_text())
+
+    def test_cpu_mode_is_explicit(self):
+        from softvoice_stream import apple
+        import os
+        with patch.dict(os.environ, {}):
+            apple.configure({"kvContext": 256}, {"kind": "CPU", "index": 0})
+            self.assertEqual(os.environ["GGML_BACKEND"], "CPU")
+            with self.assertRaises(ValueError):
+                apple.configure({"kvContext": 256}, {"kind": "unknown", "index": 0})
+            apple.configure({"kvContext": 256}, {"kind": "Metal", "index": 0})
+            self.assertEqual(os.environ["GGML_BACKEND"], "MTL0")
