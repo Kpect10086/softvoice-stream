@@ -1,0 +1,199 @@
+--- a/src/code-predictor-forward.h
++++ b/src/code-predictor-forward.h
+@@ -118,9 +118,18 @@
+     struct ggml_tensor * h = ggml_rms_norm(ctx, x, eps);
+     h                      = ggml_mul(ctx, h, layer.input_norm_w);
+
+-    struct ggml_tensor * q = ggml_mul_mat(ctx, layer.attn.q_proj_w, h);
+-    struct ggml_tensor * k = ggml_mul_mat(ctx, layer.attn.k_proj_w, h);
+-    struct ggml_tensor * v = ggml_mul_mat(ctx, layer.attn.v_proj_w, h);
++    ggml_tensor *q,*k,*v;
++    if (TN==1 && layer.cp_qkv) {
++        auto qkv=ggml_mul_mat(ctx,layer.cp_qkv,h);
++        const int nq=hd*n_q_heads, nk=hd*n_kv;
++        q=ggml_view_1d(ctx,qkv,nq,0);
++        k=ggml_view_1d(ctx,qkv,nk,nq*sizeof(float));
++        v=ggml_view_1d(ctx,qkv,nk,(nq+nk)*sizeof(float));
++    } else {
++        q=ggml_mul_mat(ctx,layer.attn.q_proj_w,h);
++        k=ggml_mul_mat(ctx,layer.attn.k_proj_w,h);
++        v=ggml_mul_mat(ctx,layer.attn.v_proj_w,h);
++    }
+
+     q = ggml_reshape_3d(ctx, q, hd, n_q_heads, TN);
+     k = ggml_reshape_3d(ctx, k, hd, n_kv, TN);
+@@ -192,8 +201,16 @@
+
+     // gate and up mul_mats adjacent to the GLU node: the CUDA backend
+     // fuses the three into one kernel (ggml_cuda_should_fuse_mul_mat).
+-    struct ggml_tensor * gate = ggml_mul_mat(ctx, layer.mlp.gate_proj_w, h2);
+-    struct ggml_tensor * up   = ggml_mul_mat(ctx, layer.mlp.up_proj_w, h2);
++    ggml_tensor *gate,*up;
++    if (TN==1 && layer.cp_gu) {
++        auto joined=ggml_mul_mat(ctx,layer.cp_gu,h2);
++        const int64_t width=layer.mlp.gate_proj_w->ne[1];
++        gate=ggml_view_2d(ctx,joined,width,1,width*sizeof(float),0);
++        up=ggml_view_2d(ctx,joined,width,1,width*sizeof(float),width*sizeof(float));
++    } else {
++        gate=ggml_mul_mat(ctx,layer.mlp.gate_proj_w,h2);
++        up=ggml_mul_mat(ctx,layer.mlp.up_proj_w,h2);
++    }
+     struct ggml_tensor * gu   = ggml_swiglu_split(ctx, gate, up);
+     struct ggml_tensor * mlp  = ggml_mul_mat(ctx, layer.mlp.down_proj_w, gu);
+
+--- a/src/code-predictor-weights.h
++++ b/src/code-predictor-weights.h
+@@ -30,6 +30,8 @@
+ #include "weight-ctx.h"
+
+ #include <cstdint>
++#include <initializer_list>
++#include <utility>
+ #include <cstdio>
+ #include <cstring>
+ #include <string>
+@@ -67,6 +69,37 @@
+     ggml_backend_buffer_t weight_buf;
+ };
+
++// Stack compatible Q8 projections once. Individual views still back multi-column
++// prefill. The GGUF bytes are copied once and never requantized.
++static ggml_tensor * cp_pack(WeightCtx & w, const GGUFModel & gf,
++                              const std::string & prefix, const char * name,
++                              std::initializer_list<std::pair<const char *, ggml_tensor **>> parts) {
++    int64_t width = 0, rows = 0;
++    for (auto part: parts) {
++        auto src = ggml_get_tensor(gf.meta, (prefix+part.first).c_str());
++        if (!src || src->type!=GGML_TYPE_Q8_0 || ggml_n_dims(src)!=2 ||
++            !ggml_is_contiguous(src) || (width && width!=src->ne[0])) return nullptr;
++        width=src->ne[0];
++        rows+=src->ne[1];
++    }
++    auto packed=ggml_new_tensor_2d(w.ctx,GGML_TYPE_Q8_0,width,rows);
++    ggml_set_name(packed,(prefix+name).c_str());
++    size_t offset=0;
++    for (auto part: parts) {
++        const auto key=prefix+part.first;
++        const auto idx=gguf_find_tensor(gf.gguf,key.c_str());
++        if (idx<0) qt_throw("Missing packed matrix %s",key.c_str());
++        auto src=ggml_get_tensor(gf.meta,key.c_str());
++        auto v=ggml_view_2d(w.ctx,packed,width,src->ne[1],packed->nb[1],offset);
++        ggml_set_name(v,key.c_str());
++        *part.second=v;
++        const void * ptr=gf.mapping+gf.data_offset+gguf_get_tensor_offset(gf.gguf,idx);
++        w.pending.push_back({packed,ptr,ggml_nbytes(src),offset});
++        offset+=ggml_nbytes(src);
++    }
++    return packed;
++}
++
+ static bool code_predictor_weights_load(CodePredictorWeights * cw, const GGUFModel & gf, ggml_backend_t backend) {
+     cw->hidden_size         = (int) gf_get_u32(gf, "qwen3-tts.code_pred.embedding_length");
+     cw->intermediate_size   = (int) gf_get_u32(gf, "qwen3-tts.code_pred.feed_forward_length");
+@@ -98,7 +131,7 @@
+     int n_tensors = 1                                 // final norm
+                     + 2                               // mtp_proj weight + bias (when present)
+                     + 2 * cw->num_acoustic_codebooks  // 15 embeds + 15 heads
+-                    + cw->num_hidden_layers * 11      // 11 per layer
++                    + cw->num_hidden_layers * 13      // 11 per layer and 2 packed projections
+                     + 8;                              // headroom
+     WeightCtx wctx;
+     wctx_init(&wctx, n_tensors);
+@@ -129,12 +162,22 @@
+         snprintf(name, sizeof(name), "code_pred.blk.%d.ffn_norm.weight", l);
+         layer.post_attn_norm_w = gf_load_tensor(&wctx, gf, name);
+
+-        snprintf(name, sizeof(name), "code_pred.blk.%d.attn_q.weight", l);
+-        layer.attn.q_proj_w = gf_load_tensor(&wctx, gf, name);
+-        snprintf(name, sizeof(name), "code_pred.blk.%d.attn_k.weight", l);
+-        layer.attn.k_proj_w = gf_load_tensor(&wctx, gf, name);
+-        snprintf(name, sizeof(name), "code_pred.blk.%d.attn_v.weight", l);
+-        layer.attn.v_proj_w = gf_load_tensor(&wctx, gf, name);
++        const std::string prefix="code_pred.blk."+std::to_string(l)+".";
++        if (std::getenv("SOFTVOICE_METAL_FAST")) {
++            layer.cp_qkv=cp_pack(wctx,gf,prefix,"qkv",{
++                {"attn_q.weight",&layer.attn.q_proj_w},{"attn_k.weight",&layer.attn.k_proj_w},
++                {"attn_v.weight",&layer.attn.v_proj_w}});
++            layer.cp_gu=cp_pack(wctx,gf,prefix,"gu",{
++                {"ffn_gate.weight",&layer.mlp.gate_proj_w},{"ffn_up.weight",&layer.mlp.up_proj_w}});
++        }
++        if (!layer.cp_qkv) {
++            snprintf(name, sizeof(name), "code_pred.blk.%d.attn_q.weight", l);
++            layer.attn.q_proj_w = gf_load_tensor(&wctx, gf, name);
++            snprintf(name, sizeof(name), "code_pred.blk.%d.attn_k.weight", l);
++            layer.attn.k_proj_w = gf_load_tensor(&wctx, gf, name);
++            snprintf(name, sizeof(name), "code_pred.blk.%d.attn_v.weight", l);
++            layer.attn.v_proj_w = gf_load_tensor(&wctx, gf, name);
++        }
+         snprintf(name, sizeof(name), "code_pred.blk.%d.attn_output.weight", l);
+         layer.attn.o_proj_w = gf_load_tensor(&wctx, gf, name);
+
+@@ -143,10 +186,12 @@
+         snprintf(name, sizeof(name), "code_pred.blk.%d.attn_k_norm.weight", l);
+         layer.attn.k_norm_w = gf_load_tensor(&wctx, gf, name);
+
+-        snprintf(name, sizeof(name), "code_pred.blk.%d.ffn_gate.weight", l);
+-        layer.mlp.gate_proj_w = gf_load_tensor(&wctx, gf, name);
+-        snprintf(name, sizeof(name), "code_pred.blk.%d.ffn_up.weight", l);
+-        layer.mlp.up_proj_w = gf_load_tensor(&wctx, gf, name);
++        if (!layer.cp_gu) {
++            snprintf(name, sizeof(name), "code_pred.blk.%d.ffn_gate.weight", l);
++            layer.mlp.gate_proj_w = gf_load_tensor(&wctx, gf, name);
++            snprintf(name, sizeof(name), "code_pred.blk.%d.ffn_up.weight", l);
++            layer.mlp.up_proj_w = gf_load_tensor(&wctx, gf, name);
++        }
+         snprintf(name, sizeof(name), "code_pred.blk.%d.ffn_down.weight", l);
+         layer.mlp.down_proj_w = gf_load_tensor(&wctx, gf, name);
+     }
+--- a/src/talker-weights.h
++++ b/src/talker-weights.h
+@@ -60,6 +60,8 @@
+ };
+
+ struct TalkerLayer {
++    ggml_tensor * cp_qkv = nullptr;
++    ggml_tensor * cp_gu = nullptr;
+     struct ggml_tensor * input_norm_w;
+     TalkerAttention      attn;
+     struct ggml_tensor * post_attn_norm_w;
+--- a/src/pipeline-codec.cpp
++++ b/src/pipeline-codec.cpp
+@@ -618,8 +618,12 @@
+     // The codec executes one graph at a time. Preserve ring/convolution state,
+     // but release scratch allocations from inactive chunk widths/lanes.
+     if (std::getenv("QWEN_TTS_COMPACT_GRAPHS")) {
+-        auto release_other = [sg](CodecStreamGraph & other) {
++        auto release_other = [sg,staging,M,pc](CodecStreamGraph & other) {
+             if (&other == sg || !other.ctx) return;
++            // Keep replay graphs for the single active stream, never staging.
++            if (!staging && M==1 && std::getenv("SOFTVOICE_METAL_FAST")) {
++                for (const auto & g : pc->stream_graphs) if (&other==&g) return;
++            }
+             if (other.galloc) ggml_gallocr_free(other.galloc);
+             ggml_free(other.ctx);
+             other = {};
+@@ -627,7 +631,14 @@
+         for (auto & other : pc->stream_graphs) release_other(other);
+         for (auto & other : pc->staging_graphs) release_other(other);
+     }
++    const bool changed = pc->last_replay_class != cls;
++    pc->last_replay_class = staging || M!=1 ? -1 : cls;
+     if (sg->ctx) {
++        // Match the fresh scratch contents on width transitions. This is
++        // the graph's private input/temporary arena, never weights or KV.
++        if (changed && !staging && M==1 && std::getenv("SOFTVOICE_METAL_FAST")) {
++            ggml_backend_buffer_clear(sg->codes->buffer,0);
++        }
+         return sg;
+     }
+     return codec_stream_graph_build(pc, cls, M, staging, sg) ? sg : nullptr;
+--- a/src/pipeline-codec.h
++++ b/src/pipeline-codec.h
+@@ -85,6 +85,7 @@
+ };
+
+ struct PipelineCodec {
++    int last_replay_class = -1;
+     GGUFModel gguf;
+
+     // Decode side modules

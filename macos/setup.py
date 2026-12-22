@@ -65,6 +65,8 @@ def build(tmp, out, jobs):
     checkout(src / "ggml", "ggml-org/ggml", GGML)
     for patch in PATCHES:
         run("git", "apply", light / "evidence" / patch, cwd=src)
+    run("git", "apply", HERE / "patches/qwentts.patch", cwd=src)
+    run("git", "apply", HERE / "patches/ggml.patch", cwd=src / "ggml")
     run("cmake", "-S", src, "-B", obj, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
         "-DGGML_METAL=ON", "-DGGML_METAL_EMBED_LIBRARY=ON", "-DGGML_CUDA=OFF",
         "-DGGML_VULKAN=OFF", "-DGGML_OPENMP=OFF", "-DGGML_BLAS=OFF",
