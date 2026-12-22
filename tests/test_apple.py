@@ -104,6 +104,12 @@ class AppleRuntime(unittest.TestCase):
             self.assertEqual(os.environ["GGML_BACKEND"], "Vulkan0")
             self.assertEqual(os.environ["GGML_VK_VISIBLE_DEVICES"], "2")
 
+    def test_reject_invalid_pcm_before_calling_core_audio(self):
+        output = apple.Playback.__new__(apple.Playback)
+        for samples in (np.zeros(12), np.zeros((4, 2), "<i2"), np.zeros(32, "<i2")[::2]):
+            with self.assertRaises(ValueError):
+                output.send(samples)
+
 
 if __name__ == "__main__":
     unittest.main()

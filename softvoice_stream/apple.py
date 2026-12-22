@@ -48,3 +48,56 @@ def configure(cfg, device):
         os.environ.pop("QWEN_TTS_ADAPTIVE_KV", None)
     if os.getenv("SOFTVOICE_METAL_FAST") != "1":
         os.environ.pop("SOFTVOICE_METAL_FAST", None)
+
+
+class Playback:
+    """One bounded, single-utterance Core Audio output. WAV export stays at 24 kHz."""
+
+    def __init__(self, *, silent):
+        from coopanion_soft_voice import integrity_cache
+
+        receipt = json.loads((ROOT / "build.json").read_text(encoding="utf-8"))
+        library = ROOT / "audio.dylib"
+        integrity_cache.verify(library, receipt["audio"])
+        self.lib = C.CDLL(str(library))
+        self.silent = silent
+        self.total = 0
+        handle = C.c_void_p
+        counter = C.POINTER(C.c_uint)
+        self.lib.sv_open.argtypes = [C.c_int]
+        self.lib.sv_open.restype = handle
+        self.lib.sv_write.argtypes = [handle, handle, C.c_uint]
+        self.lib.sv_finish.argtypes = [handle, counter, counter]
+        self.lib.sv_signal_ms.argtypes = [handle]
+        self.lib.sv_signal_ms.restype = C.c_double
+        self.lib.sv_close.argtypes = [handle]
+        self.lib.sv_close.restype = None
+
+    def __enter__(self):
+        self.handle = self.lib.sv_open(self.silent)
+        if not self.handle:
+            raise RuntimeError("Cannot open the default Core Audio output")
+        return self
+
+    def send(self, samples):
+        if samples.dtype.str != "<i2" or samples.ndim != 1 or not samples.flags.c_contiguous:
+            raise ValueError("Expected contiguous mono PCM16")
+        if self.lib.sv_write(self.handle, samples.ctypes.data, len(samples)):
+            raise RuntimeError("Core Audio playback failed")
+        self.total += len(samples)
+
+    def __exit__(self, error, *_):
+        try:
+            if error is None:
+                gaps, missing = C.c_uint(), C.c_uint()
+                sent = self.lib.sv_finish(self.handle, C.byref(gaps), C.byref(missing))
+                if sent != self.total or not sent:
+                    raise RuntimeError("Core Audio playback interrupted")
+                print(f"Core Audio · {sent} 帧 · 欠载 {gaps.value} 次 · {missing.value / 24:.1f} ms")
+                signal = self.lib.sv_signal_ms(self.handle)
+                if signal >= 0:
+                    print(f"Core Audio · 首个信号的排定时间 {signal:.1f} ms")
+                if self.silent and gaps.value:
+                    raise RuntimeError("Playback underrun during device check")
+        finally:
+            self.lib.sv_close(self.handle)

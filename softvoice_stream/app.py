@@ -1,6 +1,7 @@
 """Command line preview, demo exporter, benchmark and explicitly requested loopback API."""
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -72,7 +73,7 @@ def demo(w):
     write_file("kitten-ja", y)
 
 
-def preview(w, line, language, cache):
+def preview(w, line, language, cache, playback=None):
     line = validate(line)
     lang = choose(line, language)
     parts = []
@@ -81,9 +82,12 @@ def preview(w, line, language, cache):
     def receive(x):
         stamps.append(time.perf_counter() - start)
         parts.append(pcm(x))
+        if player:
+            player.send(parts[-1])
 
-    start = time.perf_counter()
-    meta = w.synth(line, lang, receive, cache=cache)
+    with playback or nullcontext() as player:
+        start = time.perf_counter()
+        meta = w.synth(line, lang, receive, cache=cache)
     y = np.concatenate(parts)
     idx = np.flatnonzero(np.abs(y.astype("i4")) > 327)
     first = f"{1000 * (stamps[0] + idx[0] / SR):.1f} ms" if len(idx) else "低于阈值"
@@ -95,7 +99,7 @@ def preview(w, line, language, cache):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="SoftVoice Stream · unofficial local Windows adapter"
+        description="SoftVoice Stream · local streaming adapter"
     )
     action = ap.add_mutually_exclusive_group()
     action.add_argument(
@@ -103,7 +107,7 @@ def main():
     )
     action.add_argument("--text", metavar="TEXT", help="write one WAV")
     action.add_argument("--serve", action="store_true", help="serve on 127.0.0.1 only")
-    action.add_argument("--devices", action="store_true", help="list Vulkan devices")
+    action.add_argument("--devices", action="store_true", help="list GPU devices")
     action.add_argument(
         "--bench", action="store_true", help="run a local HTTP benchmark"
     )
@@ -115,7 +119,7 @@ def main():
     action.add_argument(
         "--test", action="store_true", help="run unit tests without the GPU"
     )
-    ap.add_argument("--device", type=int, help="explicit Vulkan index")
+    ap.add_argument("--device", type=int, help="explicit GPU index")
     ap.add_argument("--port", type=int, default=18029)
     ap.add_argument("--lang", default="auto", choices=["auto", "zh", "en", "ja"])
     ap.add_argument("--stable", action="store_true", help="add a larger startup buffer")
@@ -126,7 +130,22 @@ def main():
     )
     ap.add_argument("--no-cache", action="store_true")
     ap.add_argument("--verbose", action="store_true")
+    if sys.platform == "darwin":
+        audio = ap.add_mutually_exclusive_group()
+        audio.add_argument("--play", action="store_true", help="stream to the default Core Audio output")
+        audio.add_argument("--silent-play", action="store_true", help="run a muted Core Audio check")
     args = ap.parse_args()
+    play = getattr(args, "play", False) or getattr(args, "silent_play", False)
+    if play and (args.serve or args.test or args.demo or args.devices or args.bench or args.compare):
+        ap.error("Playback is available with --text or interactive input only")
+
+    def playback():
+        if play:
+            from .apple import Playback
+
+            return Playback(silent=args.silent_play)
+        return None
+
     if args.compare and (args.baseline or args.stable):
         ap.error("--compare uses fixed modes")
     if args.test:
@@ -152,14 +171,16 @@ def main():
         print(f"[{item['index']}] {item['name']}  ({item['kind']})")
     if args.devices:
         if not options:
-            raise RuntimeError("没有找到可用的 Vulkan GPU。")
+            raise RuntimeError("没有找到可用的 GPU。")
         return
     if len(options) > 1 and args.device is None and sys.stdin.isatty():
         args.device = int(input("请选择显卡编号 / GPU index > "))
     device = select_device(options, args.device)
     print(f"正在加载 {device['name']} …", flush=True)
     start = time.perf_counter()
-    with Worker(NativeVoice(device, baseline=args.baseline), stable=args.stable) as w:
+    # A directly connected output consumes in real time. Keep the HTTP
+    # client's and the benchmark's existing choice of buffering policy.
+    with Worker(NativeVoice(device, baseline=args.baseline), stable=args.stable or play) as w:
         loaded = time.perf_counter()
         if args.text is None:
             w.voice.warm()
@@ -179,7 +200,7 @@ def main():
 
             benchmark(w, ROOT, device, args, loaded - start, ready - loaded)
         elif args.text is not None:
-            preview(w, args.text, args.lang, not args.no_cache)
+            preview(w, args.text, args.lang, not args.no_cache, playback())
         else:
             print("每次输入一句中、英或日文，最长 60 字符。回车保存 WAV，空行结束。")
             while True:
@@ -187,6 +208,8 @@ def main():
                 if not line:
                     break
                 try:
-                    preview(w, line, args.lang, not args.no_cache)
+                    preview(w, line, args.lang, not args.no_cache, playback())
                 except (RuntimeError, ValueError) as exc:
+                    if getattr(args, "silent_play", False):
+                        raise
                     print(exc, file=sys.stderr)

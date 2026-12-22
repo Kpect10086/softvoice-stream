@@ -73,7 +73,11 @@ def build(tmp, out, jobs):
     shutil.copytree(light / "src/coopanion_soft_voice", out / "coopanion_soft_voice")
     library = out / "libqwen.dylib"
     shutil.copy2(obj / library.name, library)
-    receipt = {"sha256": digest(library),
+    audio = out / "audio.dylib"
+    run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-dynamiclib", HERE / "audio.c",
+        "-install_name", "@rpath/audio.dylib",
+        "-framework", "AudioToolbox", "-framework", "CoreAudio", "-o", audio)
+    receipt = {"sha256": digest(library), "audio": digest(audio),
                "light": LIGHT, "qwen": QWEN, "ggml": GGML}
     (out / "build.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 
