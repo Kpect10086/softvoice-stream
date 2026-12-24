@@ -4,6 +4,8 @@
 
 [M4 整机报告](../results/apple-silicon-m4.md) · [逐句测量](../results/apple-silicon-m4.csv) · [第三方许可](../THIRD_PARTY_NOTICES.md)
 
+只想输入一句话听声音，可以看[离线试听与本机编译](preview/README.md)。0.3 试听包无需另装开发工具。在测试虚拟机里，下载后首次双击被系统拦截。仅为该应用确认「仍要打开」并通过管理员验证后，CPU 兼容模式可断网播放。详见[验收结果](../results/macos-preview.md)。
+
 ## 安装
 
 从包含本补丁的分支或源码包开始，进入能看到 `macos/` 和 `run.py` 的目录。下面的步骤只在仓库内创建虚拟环境、构建目录和输出文件。Python、Git 和编译器可能使用各自的缓存。

@@ -41,12 +41,14 @@ HOP = 1920
 MAX_FRAMES = 360
 
 
-def checked_files():
+def checked_files(*, cache_checksums=True):
     manifest = ROOT / "portable-manifest.json"
     integrity_cache.verify(manifest, MANIFEST)
     cfg = json.loads(manifest.read_text(encoding="utf-8"))["runtime"]
     fixed = cfg["speechOnly"]
     receipts = Path(__file__).resolve().parents[1] / ".cache" / "checksums"
+    if not cache_checksums:
+        receipts = None
     keys = ("model", "codec") if IS_MAC or IS_LINUX else ("model", "codec", "dll")
     for key in keys:
         path = (ROOT / cfg[key]).resolve()
@@ -177,11 +179,11 @@ class GenerationLimit(RuntimeError):
 class NativeVoice:
     """One context per process. Call render serially. All DLL callbacks are synchronous."""
 
-    def __init__(self, device, *, baseline=False):
+    def __init__(self, device, *, baseline=False, cache_checksums=True):
         self.mode = "baseline" if baseline else "fast"
         self.ctx = None
         self.directory = None
-        cfg, (embedding, flat, frames) = checked_files()
+        cfg, (embedding, flat, frames) = checked_files(cache_checksums=cache_checksums)
         self.embedding = (C.c_float * len(embedding))(*embedding)
         codes = np.array(flat, dtype=np.int32).reshape(16, frames)
         # Extend the quiet tail of this exact reference, never the output audio.

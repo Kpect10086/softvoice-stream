@@ -1,0 +1,37 @@
+--- a/src/pipeline-codec.cpp
++++ b/src/pipeline-codec.cpp
+@@ -600,6 +600,33 @@
+         return false;
+     }
+-
++
++    // Static graphs go directly to the backend. Fail before Metal's encoder
++    // aborts on a device without support for an operation (e.g. a virtual GPU).
++    // Check once per allocated graph. Match the Metal encoder's no-op cases.
++    if (pc->bp.has_gpu) {
++        for (int i = 0; i < ggml_graph_n_nodes(gf); ++i) {
++            const auto * node = ggml_graph_node(gf, i);
++            if (ggml_is_empty(node)) continue;
++            switch (node->op) {
++                case GGML_OP_NONE:
++                case GGML_OP_RESHAPE:
++                case GGML_OP_VIEW:
++                case GGML_OP_TRANSPOSE:
++                case GGML_OP_PERMUTE:
++                    continue;
++                default: break;
++            }
++            if (!ggml_backend_supports_op(pc->backend, node)) {
++                fprintf(stdout, "SV:unsupported:%s\n", ggml_op_name(node->op));
++                fflush(stdout);
++                ggml_gallocr_free(sg->galloc);
++                ggml_free(sg->ctx);
++                *sg = {};
++                return false;
++            }
++        }
++    }
++
+     sg->gf    = gf;
+     sg->codes = codes_in;
+     sg->pos   = pos_in;
