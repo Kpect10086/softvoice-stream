@@ -28,3 +28,6 @@ encoders/
 Thumbs.db
 
 /.macos/
+/.linux/
+*.so
+*.pcm
