@@ -8,6 +8,15 @@
 
 **0.1.1 的语气变化**　中文、英语和日语都使用采样种子 56，自动识别和手动指定语言都生效。音色和语速设置保持原样。种子会影响停顿、轻笑和句尾走向，实际效果也取决于文字和推理环境。升级后重新挂载扩展或重启宿主即可启用，无需重新下载模型。
 
+## 其他平台（0.2.1 文档补充）
+
+主项目已合并两个独立运行入口：
+
+- [Linux x86-64 CLI / 回环 HTTP（实验性，CPU / Vulkan）](https://github.com/Kpect10086/softvoice-stream/blob/main/linux/README.md)
+- [Apple Silicon Mac 离线试听与本机编译（预览版）](https://github.com/Kpect10086/softvoice-stream/blob/main/macos/preview/README.md)，以及 [Mac 源码安装指南](https://github.com/Kpect10086/softvoice-stream/blob/main/macos/README.md)。试听包的正式签名、公证及实体 Mac 复测仍待完成。
+
+**本 npm Cortico 扩展仍只支持 Windows x64。** 上述独立入口不是扩展在其他平台上的适配。0.2.1 仅更新说明，不修改扩展的运行代码、配置、音色或模型。
+
 ## 导入自己的音色（0.2.0）
 
 已有轻核 0.5.8 运行包就能用。保留内置音色时无需下载、无需改动配置。自定义音色沿用种子 56，支持中英日合成。种子只控制采样，同一句话换个音色仍会有不同的语气。

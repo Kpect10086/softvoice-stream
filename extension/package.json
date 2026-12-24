@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-softvoice-stream",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "轻核语音中英日流式合成，支持导入 WAV 和轻核 ZIP 音色包，本机提取、离线复用。三语统一采用 56 号语气。RTX 4060 内置音色历史基准 71 条新句预计起音中位数 83 ms，P95 128 ms，峰值显存约 1.3 GiB。Windows x64 · Vulkan，运行包另装。",
   "license": "MIT",
